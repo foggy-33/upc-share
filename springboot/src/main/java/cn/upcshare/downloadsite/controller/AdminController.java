@@ -3,6 +3,7 @@ package cn.upcshare.downloadsite.controller;
 import cn.upcshare.downloadsite.config.AppProperties;
 import cn.upcshare.downloadsite.service.AuthService;
 import cn.upcshare.downloadsite.service.ContentAdminService;
+import cn.upcshare.downloadsite.service.UploadReviewService;
 import cn.upcshare.downloadsite.service.UserLevelService;
 import cn.upcshare.downloadsite.support.ApiException;
 import cn.upcshare.downloadsite.support.CurrentUser;
@@ -40,13 +41,15 @@ public class AdminController {
     private final AuthService auth;
     private final UserLevelService levels;
     private final ContentAdminService contentAdmins;
+    private final UploadReviewService reviews;
     private final Path resourcesDir;
 
-    public AdminController(JdbcTemplate jdbc, AuthService auth, UserLevelService levels, ContentAdminService contentAdmins, AppProperties props) {
+    public AdminController(JdbcTemplate jdbc, AuthService auth, UserLevelService levels, ContentAdminService contentAdmins, AppProperties props, UploadReviewService reviews) {
         this.jdbc = jdbc;
         this.auth = auth;
         this.levels = levels;
         this.contentAdmins = contentAdmins;
+        this.reviews = reviews;
         this.resourcesDir = Paths.get(props.getResourcesDir()).toAbsolutePath().normalize();
     }
 
@@ -85,16 +88,18 @@ public class AdminController {
     @PostMapping("/approve/{id}")
     Map<String, Object> approve(@PathVariable String id, HttpServletRequest request) {
         auth.requireAdmin(request);
-        jdbc.update("UPDATE files SET status='approved' WHERE id=?", id);
+        reviews.approve(id, java.util.Set.of("*"));
         return Map.of("ok", true, "msg", "File approved");
     }
 
     // 文件驳回接口：删除文件实体和 files 表记录，相当于审核不通过并清理资料。
     @PostMapping("/reject/{id}")
-    Map<String, Object> reject(@PathVariable String id, HttpServletRequest request) throws Exception {
+    Map<String, Object> reject(@PathVariable String id,
+                                @RequestBody(required = false) Map<String, Object> body,
+                                HttpServletRequest request) {
         auth.requireAdmin(request);
-        deleteFileAndRow(id);
-        return Map.of("ok", true, "msg", "File rejected and deleted");
+        reviews.reject(id, java.util.Set.of("*"), body == null ? null : body.get("reason"));
+        return Map.of("ok", true, "msg", "File rejected");
     }
 
     // 文件删除接口：管理员删除已存在资料，同时清理磁盘文件和 files 表记录。
@@ -233,73 +238,6 @@ public class AdminController {
         for (String uid : uids) validateUserLevel(uid, level);
         for (String uid : uids) updateUserLevel(uid, level);
         return Map.of("ok", true, "updated", uids.size(), "level", level);
-    }
-
-    // 内容审计列表接口：从 site_audit_logs 读取发帖、评论、注册、自动锁定等审计记录。
-    @GetMapping("/audit/content")
-    Map<String, Object> auditContent(@RequestParam Optional<String> q,
-                                     @RequestParam Optional<String> ip,
-                                     @RequestParam(defaultValue = "1") int page,
-                                     @RequestParam(defaultValue = "50") int size,
-                                     HttpServletRequest request) {
-        auth.requireAdmin(request);
-        page = Math.max(1, page);
-        size = Math.min(100, Math.max(1, size));
-        List<String> conditions = new ArrayList<>();
-        List<Object> params = new ArrayList<>();
-        q.filter(s -> !s.isBlank()).ifPresent(s -> {
-            conditions.add("(title LIKE ? OR content_snippet LIKE ? OR username LIKE ? OR ip_address LIKE ?)");
-            params.add("%" + s + "%");
-            params.add("%" + s + "%");
-            params.add("%" + s + "%");
-            params.add("%" + s + "%");
-        });
-        ip.filter(s -> !s.isBlank()).ifPresent(s -> {
-            conditions.add("ip_address=?");
-            params.add(s);
-        });
-        String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
-        String base = """
-                SELECT 'post' AS source_type, id, user_id, username, ip_address, title,
-                       LEFT(REPLACE(REPLACE(content, CHAR(10), ' '), CHAR(13), ' '), 180) AS content_snippet,
-                       created_at
-                FROM forum_posts
-                UNION ALL
-                SELECT 'comment' AS source_type, c.id, c.user_id, c.username, c.ip_address, p.title,
-                       LEFT(REPLACE(REPLACE(c.content, CHAR(10), ' '), CHAR(13), ' '), 180) AS content_snippet,
-                       c.created_at
-                FROM forum_comments c
-                LEFT JOIN forum_posts p ON p.id=c.post_id
-                """;
-        long total = jdbc.queryForObject("SELECT COUNT(*) FROM (" + base + ") audit" + where, Long.class, params.toArray());
-        List<Object> listParams = new ArrayList<>(params);
-        listParams.add(size);
-        listParams.add((page - 1) * size);
-        var rows = jdbc.queryForList("SELECT * FROM (" + base + ") audit" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?", listParams.toArray());
-        return FileController.pageResult(total, page, size, rows);
-    }
-
-    // 系统事件日志接口：按关键词查询 site_audit_logs，用于后台查看登录、审核等事件。
-    @GetMapping("/audit/events")
-    Map<String, Object> auditEvents(@RequestParam Optional<String> q,
-                                    @RequestParam(defaultValue = "1") int page,
-                                    @RequestParam(defaultValue = "50") int size,
-                                    HttpServletRequest request) {
-        auth.requireAdmin(request);
-        page = Math.max(1, page);
-        size = Math.min(100, Math.max(1, size));
-        String where = q.filter(s -> !s.isBlank())
-                .map(s -> " WHERE event_type LIKE ? OR username LIKE ? OR ip_address LIKE ? OR title LIKE ? OR content_snippet LIKE ?")
-                .orElse("");
-        Object[] params = q.filter(s -> !s.isBlank())
-                .map(s -> new Object[]{"%" + s + "%", "%" + s + "%", "%" + s + "%", "%" + s + "%", "%" + s + "%"})
-                .orElseGet(() -> new Object[]{});
-        long total = jdbc.queryForObject("SELECT COUNT(*) FROM site_audit_logs" + where, Long.class, params);
-        List<Object> listParams = new ArrayList<>(List.of(params));
-        listParams.add(size);
-        listParams.add((page - 1) * size);
-        var rows = jdbc.queryForList("SELECT * FROM site_audit_logs" + where + " ORDER BY id DESC LIMIT ? OFFSET ?", listParams.toArray());
-        return FileController.pageResult(total, page, size, rows);
     }
 
     // 敏感用户列表接口：从 users 中筛选 is_sensitive=1 的用户及其命中词信息。

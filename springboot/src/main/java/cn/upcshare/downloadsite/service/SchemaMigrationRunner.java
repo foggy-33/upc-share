@@ -20,6 +20,7 @@ public class SchemaMigrationRunner implements CommandLineRunner {
     public void run(String... args) {
         // 应用启动后先确保可动态维护的表存在，再补齐旧数据库中可能缺失的字段。
         ensureForumSectionsTable();
+        ensureUploadReviewSchema();
         addColumnIfMissing("files", "rewarded_download_count", "BIGINT NOT NULL DEFAULT 0");
         addColumnIfMissing("course_reviews", "is_anonymous", "TINYINT NOT NULL DEFAULT 0");
 
@@ -59,6 +60,23 @@ public class SchemaMigrationRunner implements CommandLineRunner {
         jdbc.update("""
                 INSERT IGNORE INTO site_settings (`key`,value,updated_at)
                 VALUES ('notice_text','Welcome to upcshare.',NOW())
+                """);
+    }
+
+    private void ensureUploadReviewSchema() {
+        addColumnIfMissing("files", "uploader_uid", "VARCHAR(6) DEFAULT NULL");
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS upload_review_notifications (
+                  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+                  user_id VARCHAR(6) NOT NULL,
+                  filename VARCHAR(512) NOT NULL,
+                  status VARCHAR(16) NOT NULL,
+                  reason VARCHAR(500) NOT NULL DEFAULT '',
+                  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  is_read TINYINT NOT NULL DEFAULT 0,
+                  INDEX idx_review_notifications_user_id (user_id,id),
+                  INDEX idx_review_notifications_unread (user_id,is_read)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """);
     }
 

@@ -188,7 +188,7 @@ function onDrop(event) {
 .file-list { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; }
 .file-row { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-top: 1px solid var(--border); }
 .file-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.file-info b { font-weight: 500; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-info b { font-weight: 500; font-size: 13px; overflow-wrap: anywhere; white-space: normal; }
 .file-info span { color: var(--text-secondary); font-size: 12px; }
 .chip {
   flex: none; padding: 2px 8px; border-radius: 999px; font-size: 12px;

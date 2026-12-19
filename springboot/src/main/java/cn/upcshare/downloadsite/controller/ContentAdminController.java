@@ -2,6 +2,7 @@ package cn.upcshare.downloadsite.controller;
 
 import cn.upcshare.downloadsite.config.AppProperties;
 import cn.upcshare.downloadsite.service.ContentAdminService;
+import cn.upcshare.downloadsite.service.UploadReviewService;
 import cn.upcshare.downloadsite.support.ApiException;
 import cn.upcshare.downloadsite.support.Formatters;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,11 +35,13 @@ public class ContentAdminController {
     // 内容管理员后台按权限范围读写资料、帖子、用户和论坛板块数据。
     private final JdbcTemplate jdbc;
     private final ContentAdminService contentAdmins;
+    private final UploadReviewService reviews;
     private final Path resourcesDir;
 
-    public ContentAdminController(JdbcTemplate jdbc, ContentAdminService contentAdmins, AppProperties props) {
+    public ContentAdminController(JdbcTemplate jdbc, ContentAdminService contentAdmins, AppProperties props, UploadReviewService reviews) {
         this.jdbc = jdbc;
         this.contentAdmins = contentAdmins;
+        this.reviews = reviews;
         this.resourcesDir = Paths.get(props.getResourcesDir()).toAbsolutePath().normalize();
     }
 
@@ -168,19 +171,18 @@ public class ContentAdminController {
     @PostMapping("/files/{id}/approve")
     Map<String, Object> approveFile(@PathVariable String id, HttpServletRequest request) {
         var admin = contentAdmins.requireContentAdmin(request);
-        requireFileScope(admin, id);
-        int changed = jdbc.update("UPDATE files SET status='approved' WHERE id=?", id);
-        if (changed == 0) throw new ApiException(HttpStatus.NOT_FOUND, "File not found");
+        reviews.approve(id, contentAdmins.allowedValues(admin, "album_categories"));
         return Map.of("ok", true, "msg", "File approved");
     }
 
     // 内容管理员文件驳回接口：确认授权范围后删除文件和 files 表记录。
     @PostMapping("/files/{id}/reject")
-    Map<String, Object> rejectFile(@PathVariable String id, HttpServletRequest request) throws Exception {
+    Map<String, Object> rejectFile(@PathVariable String id,
+                                    @RequestBody(required = false) Map<String, Object> body,
+                                    HttpServletRequest request) {
         var admin = contentAdmins.requireContentAdmin(request);
-        requireFileScope(admin, id);
-        deleteFileAndRow(id);
-        return Map.of("ok", true, "msg", "File rejected and deleted");
+        reviews.reject(id, contentAdmins.allowedValues(admin, "album_categories"), body == null ? null : body.get("reason"));
+        return Map.of("ok", true, "msg", "File rejected");
     }
 
     // 内容管理员文件删除接口：删除已存在资料，受 album_categories 范围限制。

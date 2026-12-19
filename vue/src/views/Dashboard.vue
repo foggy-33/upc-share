@@ -1,5 +1,6 @@
 <template>
   <NavBar />
+  <RejectUploadDialog ref="rejectDialog" :on-reject="submitRejection" />
   <section class="dash-section">
     <div class="dash-header">
       <div>
@@ -9,7 +10,7 @@
       <div class="dash-main-tabs">
         <button class="dash-main-tab" :class="{active: view === 'files'}" @click="switchView('files')">文件管理</button>
         <button class="dash-main-tab" :class="{active: view === 'users'}" @click="switchView('users')">用户管理</button>
-        <button class="dash-main-tab" :class="{active: view === 'audit'}" @click="switchView('audit')">风控日志</button>
+        <button class="dash-main-tab" :class="{active: view === 'audit'}" @click="switchView('audit')">安全管理</button>
         <button class="dash-main-tab" :class="{active: view === 'notice'}" @click="switchView('notice')">公告管理</button>
         <button v-if="canManageAdmins" class="dash-main-tab" :class="{active: view === 'forumSections'}" @click="switchView('forumSections')">论坛板块</button>
         <button v-if="canManageAdmins" class="dash-main-tab" :class="{active: view === 'contentAdmins'}" @click="switchView('contentAdmins')">内容管理员</button>
@@ -22,8 +23,6 @@
         <button class="dash-tab" :class="{active: status === ''}" @click="status = ''; load()">全部文件</button>
       </div>
       <div class="dash-tabs" v-if="view === 'audit'">
-        <button class="dash-tab" :class="{active: auditMode === 'content'}" @click="switchAudit('content')">内容审计</button>
-        <button class="dash-tab" :class="{active: auditMode === 'events'}" @click="switchAudit('events')">系统日志</button>
         <button class="dash-tab" :class="{active: auditMode === 'sensitive-users'}" @click="switchAudit('sensitive-users')">敏感用户</button>
         <button class="dash-tab" :class="{active: auditMode === 'blacklist'}" @click="switchAudit('blacklist')">IP 黑名单</button>
       </div>
@@ -203,28 +202,14 @@
     </div>
 
     <div v-else class="file-table-wrap dash-table">
-      <table class="file-table" :data-view="view">
+      <table class="file-table dash-readable-table" :data-view="view">
         <colgroup v-if="view === 'files'">
           <col style="width:35%"><col style="width:15%"><col style="width:13%">
           <col style="width:8%"><col style="width:11%"><col style="width:18%">
         </colgroup>
-        <colgroup v-else-if="view === 'users' && canManageAdmins">
-          <col style="width:4%"><col style="width:7%"><col style="width:19%"><col style="width:7%">
-          <col style="width:17%"><col style="width:12%"><col style="width:8%"><col style="width:7%">
-          <col style="width:8%"><col style="width:11%">
-        </colgroup>
         <colgroup v-else-if="view === 'users'">
-          <col style="width:7%"><col style="width:26%"><col style="width:7%"><col style="width:14%">
-          <col style="width:12%"><col style="width:8%"><col style="width:7%"><col style="width:8%">
-          <col style="width:11%">
-        </colgroup>
-        <colgroup v-else-if="auditMode === 'content'">
-          <col style="width:8%"><col style="width:12%"><col style="width:12%"><col style="width:20%">
-          <col style="width:26%"><col style="width:12%"><col style="width:10%">
-        </colgroup>
-        <colgroup v-else-if="auditMode === 'events'">
-          <col style="width:8%"><col style="width:12%"><col style="width:12%">
-          <col style="width:22%"><col style="width:34%"><col style="width:12%">
+          <col v-if="canManageAdmins" class="check-column"><col><col class="name-column"><col>
+          <col class="level-column"><col><col><col><col><col>
         </colgroup>
         <colgroup v-else-if="auditMode === 'sensitive-users'">
           <col style="width:16%"><col style="width:12%"><col style="width:22%">
@@ -239,13 +224,11 @@
             <th v-if="canManageAdmins" class="bulk-check-cell"><input type="checkbox" :checked="allUsersSelected" aria-label="全选当前页用户" @change="toggleAllUsers" /></th>
             <th>UID</th><th>用户名</th><th>积分</th><th>级别</th><th>注册时间</th><th>角色</th><th>下载次数</th><th>下载总量</th><th>状态</th>
           </tr>
-          <tr v-else-if="auditMode === 'content'"><th>类型</th><th>发表者</th><th>IP</th><th>标题</th><th>内容摘取</th><th>时间</th><th>操作</th></tr>
-          <tr v-else-if="auditMode === 'events'"><th>事件</th><th>用户</th><th>IP</th><th>标题</th><th>内容摘取</th><th>时间</th></tr>
           <tr v-else-if="auditMode === 'sensitive-users'"><th>用户</th><th>IP</th><th>命中词</th><th>来源</th><th>时间</th><th>操作</th></tr>
           <tr v-else><th>IP</th><th>原因</th><th>加入时间</th></tr>
         </thead>
         <tbody>
-          <tr v-for="item in items" :key="`${view}-${auditMode}-${item.id || item.uid || item.ip_address}`">
+          <tr v-for="item in items" class="dash-data-row" :key="`${view}-${auditMode}-${item.id || item.uid || item.ip_address}`">
             <template v-if="view === 'files'">
               <td>
                 <div class="file-name-cell">
@@ -260,8 +243,8 @@
               <td>
                 <div class="action-row">
                   <a class="action-btn download" :href="`/api/download/${item.id}`">下载</a>
-                  <button v-if="item.status === 'pending'" class="action-btn approve" @click="fileAction('approve', item.id)">通过</button>
-                  <button v-if="item.status === 'pending'" class="action-btn reject" @click="fileAction('reject', item.id)">拒绝</button>
+                  <button v-if="item.status === 'pending'" class="action-btn approve" :disabled="activeFileActions.has(item.id)" @click="fileAction('approve', item.id)">通过</button>
+                  <button v-if="item.status === 'pending'" class="action-btn reject" :disabled="activeFileActions.has(item.id)" @click="rejectDialog?.open(item)">拒绝</button>
                   <button v-if="item.status !== 'pending'" class="action-btn delete" @click="fileAction('delete', item.id)">删除</button>
                 </div>
               </td>
@@ -277,14 +260,14 @@
                   @change="toggleUser(item.uid)"
                 />
               </td>
-              <td><span class="user-uid">{{ item.uid }}</span></td>
-              <td>
+              <td><span class="dash-cell-label">UID</span><span class="user-uid">{{ item.uid }}</span></td>
+              <td class="dash-user-name"><span class="dash-cell-label">用户名</span>
                 <div class="user-name-cell">
                   <span class="user-name-text level-username" :class="`level-${item.effective_level || 'gray'}`" :title="displayUser(item)">{{ displayUser(item) }}</span>
                 </div>
               </td>
-              <td>{{ formatPoints(item.points) }}</td>
-              <td>
+              <td><span class="dash-cell-label">积分</span>{{ formatPoints(item.points) }}</td>
+              <td class="dash-user-level"><span class="dash-cell-label">级别</span>
                 <select
                   v-if="canManageAdmins && item.username !== 'foggy'"
                   class="level-select"
@@ -302,32 +285,15 @@
                 </select>
                 <span v-else class="user-level-badge" :class="`level-${item.effective_level || 'gray'}`">{{ levelLabel(item.effective_level) }}</span>
               </td>
-              <td>{{ formatUserTime(item.created_at) }}</td>
-              <td>{{ item.is_admin ? '管理员' : '普通用户' }}</td>
-              <td>{{ item.download_count ?? 0 }}</td>
-              <td>{{ item.download_size || '0 B' }}</td>
-              <td>
+              <td><span class="dash-cell-label">注册时间</span>{{ formatUserTime(item.created_at) }}</td>
+              <td><span class="dash-cell-label">角色</span>{{ item.is_admin ? '管理员' : '普通用户' }}</td>
+              <td><span class="dash-cell-label">下载次数</span>{{ item.download_count ?? 0 }}</td>
+              <td><span class="dash-cell-label">下载总量</span>{{ item.download_size || '0 B' }}</td>
+              <td><span class="dash-cell-label">状态</span>
                 <span class="status-pill" :class="item.is_active ? 'approved' : 'rejected'">
                   {{ item.is_active ? '正常' : '已封禁' }}
                 </span>
               </td>
-            </template>
-            <template v-else-if="auditMode === 'content'">
-              <td>{{ sourceLabel(item.source_type) }}</td>
-              <td :title="item.username || '-'">{{ item.username || '-' }}</td>
-              <td><button class="text-link" :title="item.ip_address || '-'" @click="filterIp(item.ip_address)">{{ item.ip_address || '-' }}</button></td>
-              <td :title="item.title || '-'">{{ item.title || '-' }}</td>
-              <td class="audit-snippet" :title="item.content_snippet || '-'">{{ item.content_snippet || '-' }}</td>
-              <td>{{ formatUserTime(item.created_at) }}</td>
-              <td><button class="action-btn delete" :disabled="!item.ip_address || loading" @click="clearIp(item.ip_address)">清理并拉黑</button></td>
-            </template>
-            <template v-else-if="auditMode === 'events'">
-              <td>{{ eventLabel(item.event_type) }}</td>
-              <td :title="item.username || '-'">{{ item.username || '-' }}</td>
-              <td><button class="text-link" :title="item.ip_address || '-'" @click="filterIp(item.ip_address)">{{ item.ip_address || '-' }}</button></td>
-              <td :title="item.title || '-'">{{ item.title || '-' }}</td>
-              <td class="audit-snippet" :title="item.content_snippet || '-'">{{ item.content_snippet || '-' }}</td>
-              <td>{{ formatUserTime(item.created_at) }}</td>
             </template>
             <template v-else-if="auditMode === 'sensitive-users'">
               <td :title="item.username || item.user_id || '-'">{{ item.username || item.user_id || '-' }}</td>
@@ -363,11 +329,12 @@ import { computed, onMounted, ref } from 'vue'
 import NavBar from '../components/NavBar.vue'
 import MultiSelectDropdown from '../components/MultiSelectDropdown.vue'
 import ForumSectionAdmin from '../components/ForumSectionAdmin.vue'
-import { api } from '../api/http'
+import { api, postJson } from '../api/http'
+import RejectUploadDialog from '../components/RejectUploadDialog.vue'
 
 const view = ref('files')
 const status = ref('pending')
-const auditMode = ref('content')
+const auditMode = ref('sensitive-users')
 const q = ref('')
 const page = ref(1)
 const pages = ref(0)
@@ -377,6 +344,8 @@ const contentGroups = ref([])
 const contentMembers = ref([])
 const loading = ref(false)
 const error = ref('')
+const rejectDialog = ref(null)
+const activeFileActions = ref(new Set())
 const busyUid = ref('')
 const canManageAdmins = ref(false)
 const siteNotice = ref('')
@@ -395,8 +364,6 @@ const groupForm = ref(emptyGroup())
 const emptyColspan = computed(() => {
   if (view.value === 'files') return 6
   if (view.value === 'users') return canManageAdmins.value ? 10 : 9
-  if (auditMode.value === 'content') return 7
-  if (auditMode.value === 'events') return 6
   if (auditMode.value === 'sensitive-users') return 6
   return 3
 })
@@ -649,9 +616,24 @@ function search() {
 }
 
 async function fileAction(action, id) {
-  const method = action === 'delete' ? 'DELETE' : 'POST'
-  const path = action === 'delete' ? `/api/admin/files/${id}` : `/api/admin/${action}/${id}`
-  await api(path, { method })
+  if (activeFileActions.value.has(id)) return
+  activeFileActions.value.add(id)
+  error.value = ''
+  try {
+    const method = action === 'delete' ? 'DELETE' : 'POST'
+    const fileId = encodeURIComponent(id)
+    const path = action === 'delete' ? '/api/admin/files/' + fileId : '/api/admin/approve/' + fileId
+    await api(path, { method })
+    await load()
+  } catch (e) {
+    error.value = e.message || '操作失败，请重试'
+  } finally {
+    activeFileActions.value.delete(id)
+  }
+}
+
+async function submitRejection(item, reason) {
+  await postJson('/api/admin/reject/' + encodeURIComponent(item.id), { reason })
   await load()
 }
 
@@ -718,20 +700,6 @@ function filterIp(ip) {
 
 function sourceLabel(value) {
   const labels = { post: '日志/帖子', comment: '评论/留言' }
-  return labels[value] || value || '-'
-}
-
-function eventLabel(value) {
-  const labels = {
-    register: '注册',
-    login: '登录',
-    post: '发表帖子',
-    comment: '发表评论',
-    auto_lock: '自动锁定',
-    clear_ip: 'IP 清理',
-    sensitive_post: '帖子敏感词',
-    sensitive_comment: '评论敏感词'
-  }
   return labels[value] || value || '-'
 }
 

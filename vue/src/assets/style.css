@@ -3339,12 +3339,16 @@ body.forum-editor-fullscreen-open {
     }
     .dash-main-tabs {
         width: 100%;
-        overflow-x: auto;
-        flex-wrap: nowrap;
-        padding-bottom: 4px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
     }
     .dash-main-tab {
-        flex: 0 0 auto;
+        min-width: 0;
+        padding-inline: 6px;
+        min-height: 36px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.25;
     }
     .notice-admin-heading,
     .notice-admin-actions {
@@ -4287,4 +4291,38 @@ body.forum-editor-fullscreen-open {
   .subject-card-tag { padding: 2px 7px; font-size: 10px; }
   .subject-arrow { top: 14px; right: 10px; font-size: 18px; }
   .subjects-section { padding-bottom: 40px; }
+}
+
+/* Dashboard text wraps rather than clipping to the column width. */
+.dash-table .dash-readable-table th, .dash-table .dash-readable-table td,
+.dash-readable-table .user-name-text, .dash-readable-table .file-name-text {
+    overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere;
+}
+.dash-readable-table .file-name-text { max-width: none; }
+.dash-table .dash-readable-table th { color: var(--text-secondary); }
+.dash-table .dash-readable-table[data-view="users"] { table-layout: auto; }
+.dash-readable-table .check-column { width: 48px; }
+.dash-readable-table .name-column { width: 21%; }
+.dash-readable-table .level-column { width: 20%; }
+.dash-table .dash-readable-table th.bulk-check-cell,
+.dash-table .dash-readable-table td.bulk-check-cell { width: 48px; padding-inline: 8px; }
+.dash-readable-table .bulk-check-cell input { display: block; margin-inline: auto; }
+.dash-cell-label { display: none; }
+
+@media (max-width: 1050px) {
+    .dash-table .dash-readable-table[data-view="users"] { display: block; width: 100%; min-width: 0; }
+    .dash-readable-table[data-view="users"] colgroup, .dash-readable-table[data-view="users"] thead { display: none; }
+    .dash-readable-table[data-view="users"] tbody { display: block; }
+    .dash-readable-table[data-view="users"] .dash-data-row {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: start; gap: 10px 16px; padding: 14px 16px; border-bottom: 1px solid var(--border);
+    }
+    .dash-table .dash-readable-table[data-view="users"] tbody td { display: block; width: auto; min-width: 0; padding: 0; border: 0; }
+    .dash-table .dash-readable-table[data-view="users"] .bulk-check-cell { text-align: left; }
+    .dash-readable-table[data-view="users"] .bulk-check-cell input { margin-inline: 0; }
+    .dash-readable-table[data-view="users"] .dash-user-name,
+    .dash-readable-table[data-view="users"] .dash-user-level { grid-column: 1 / -1; }
+    .dash-readable-table[data-view="users"] .dash-cell-label {
+        display: block; margin-bottom: 2px; color: var(--text-secondary); font-size: 12px;
+    }
 }

@@ -116,7 +116,7 @@ function armOrDelete(dir) {
 .dir-row:hover { background: var(--bg); }
 .dir-row.on { background: var(--accent-light); color: var(--accent); font-weight: 600; }
 .dir-row:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-light); }
-.dir-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.dir-name { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; font-size: 13px; }
 .dir-count { color: var(--text-secondary); font-size: 12px; }
 .dir-upload {
   border: none; background: transparent; color: var(--accent);

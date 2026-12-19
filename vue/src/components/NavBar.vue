@@ -19,6 +19,7 @@
         <input v-model="mobileSearch" type="search" :placeholder="searchPlaceholder" :aria-label="searchPlaceholder" />
         <button type="submit">搜索</button>
       </form>
+      <UploadNotifications v-if="me.logged_in" />
     </div>
     <router-link
       v-if="me.logged_in"
@@ -86,6 +87,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { currentUser as me, loadCurrentUser } from '../authState'
 import { accessRouteState as accessRoute } from '../accessRoute'
 import { isDark, toggleTheme } from '../theme'
+import UploadNotifications from './UploadNotifications.vue'
 
 const route = useRoute()
 const router = useRouter()

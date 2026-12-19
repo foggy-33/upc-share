@@ -1,5 +1,6 @@
 <template>
   <NavBar />
+  <RejectUploadDialog ref="rejectDialog" :on-reject="submitRejection" />
   <section class="dash-section">
     <div class="dash-header">
       <div>
@@ -34,7 +35,7 @@
     <ForumSectionAdmin v-else-if="view === 'forumSections' && me.can_manage_forum_sections" endpoint-base="/api/content-admin/forum/sections" />
 
     <div v-else class="file-table-wrap dash-table">
-      <table class="file-table">
+      <table class="file-table dash-readable-table">
         <colgroup v-if="view === 'posts'">
           <col style="width:8%"><col style="width:12%"><col style="width:20%"><col style="width:26%">
           <col style="width:12%"><col style="width:12%"><col style="width:10%">
@@ -70,8 +71,8 @@
               <td>{{ item.file_size }}</td>
               <td><span class="status-pill" :class="item.status">{{ item.status }}</span></td>
               <td>
-                <button v-if="item.status !== 'approved'" class="action-btn approve" @click="approveFile(item)">通过</button>
-                <button v-if="item.status !== 'approved'" class="action-btn reject" @click="rejectFile(item)">驳回</button>
+                <button v-if="item.status === 'pending'" class="action-btn approve" :disabled="approving.has(item.id)" @click="approveFile(item)">通过</button>
+                <button v-if="item.status === 'pending'" class="action-btn reject" :disabled="approving.has(item.id)" @click="rejectDialog?.open(item)">驳回</button>
                 <button v-else class="action-btn delete" @click="deleteFile(item)">删除</button>
               </td>
             </template>
@@ -97,7 +98,8 @@
 import { onMounted, reactive, ref } from 'vue'
 import NavBar from '../components/NavBar.vue'
 import ForumSectionAdmin from '../components/ForumSectionAdmin.vue'
-import { api } from '../api/http'
+import { api, postJson } from '../api/http'
+import RejectUploadDialog from '../components/RejectUploadDialog.vue'
 
 const me = reactive({})
 const view = ref('posts')
@@ -105,6 +107,8 @@ const q = ref('')
 const items = ref([])
 const loading = ref(false)
 const error = ref('')
+const rejectDialog = ref(null)
+const approving = ref(new Set())
 const siteNotice = ref('')
 let timer = 0
 
@@ -157,13 +161,21 @@ async function deletePost(item) {
 }
 
 async function approveFile(item) {
-  await api(`/api/content-admin/files/${item.id}/approve`, { method: 'POST' })
-  await load()
+  if (approving.value.has(item.id)) return
+  approving.value.add(item.id)
+  error.value = ''
+  try {
+    await api('/api/content-admin/files/' + encodeURIComponent(item.id) + '/approve', { method: 'POST' })
+    await load()
+  } catch (e) {
+    error.value = e.message || '审核失败，请重试'
+  } finally {
+    approving.value.delete(item.id)
+  }
 }
 
-async function rejectFile(item) {
-  if (!confirm(`确认驳回并删除资料「${item.original_name || item.id}」？`)) return
-  await api(`/api/content-admin/files/${item.id}/reject`, { method: 'POST' })
+async function submitRejection(item, reason) {
+  await postJson('/api/content-admin/files/' + encodeURIComponent(item.id) + '/reject', { reason })
   await load()
 }
 

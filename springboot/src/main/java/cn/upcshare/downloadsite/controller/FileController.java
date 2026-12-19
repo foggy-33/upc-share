@@ -239,10 +239,10 @@ public class FileController {
         String id = md5(rel);
         jdbc.update("""
                 INSERT INTO files
-                (id,file_path,original_name,extension,file_size,description,category,sub_category,created_at,download_count,status,uploader)
-                VALUES (?,?,?,?,?,?,?,?,?,0,'pending',?)
+                (id,file_path,original_name,extension,file_size,description,category,sub_category,created_at,download_count,status,uploader,uploader_uid)
+                VALUES (?,?,?,?,?,?,?,?,?,0,'pending',?,?)
                 """, id, rel, target.getFileName().toString(), ext, Files.size(target), description,
-                safeCategory, sub_category, LocalDateTime.now().toString(), user.username());
+                safeCategory, sub_category, LocalDateTime.now().toString(), user.username(), user.uid());
         var pointSummary = points.rewardUpload(user.uid());
         return Map.of(
                 "message", "上传成功，等待审核",
@@ -319,15 +319,22 @@ public class FileController {
         return out.toString();
     }
 
-    private static Path uniquePath(Path p) throws IOException {
-        if (!Files.exists(p)) return p;
+    private Path uniquePath(Path p) throws Exception {
+        if (availableUploadPath(p)) return p;
         String n = p.getFileName().toString();
         String ext = extension(n);
         String stem = ext.isEmpty() ? n : n.substring(0, n.length() - ext.length());
         for (int i = 1; ; i++) {
             Path c = p.resolveSibling(stem + "_" + i + ext);
-            if (!Files.exists(c)) return c;
+            if (availableUploadPath(c)) return c;
         }
+    }
+
+    private boolean availableUploadPath(Path path) throws Exception {
+        if (Files.exists(path)) return false;
+        String relative = resourcesDir.relativize(path).toString().replace("\\", "/");
+        Boolean exists = jdbc.query("SELECT id FROM files WHERE id=?", rs -> { return rs.next(); }, md5(relative));
+        return Boolean.FALSE.equals(exists);
     }
 
     private boolean hasUnlimitedCampusDownload(cn.upcshare.downloadsite.support.CurrentUser user) {

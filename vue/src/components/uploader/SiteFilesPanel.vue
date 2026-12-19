@@ -61,7 +61,7 @@ function del(item) {
 .site-empty { padding: 8px 0; color: var(--text-secondary); font-size: 13px; }
 .site-list { list-style: none; margin: 6px 0 0; padding: 0; }
 .site-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
-.site-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-name { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .site-meta { color: var(--text-secondary); font-size: 12px; flex: none; }
 .site-del {
   border: 1px solid var(--border); background: var(--surface); color: var(--danger);
