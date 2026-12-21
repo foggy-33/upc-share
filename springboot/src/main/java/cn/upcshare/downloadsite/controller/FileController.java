@@ -3,7 +3,6 @@ package cn.upcshare.downloadsite.controller;
 import cn.upcshare.downloadsite.config.AppProperties;
 import cn.upcshare.downloadsite.service.AuthService;
 import cn.upcshare.downloadsite.service.PointService;
-import cn.upcshare.downloadsite.service.UserLevelService;
 import cn.upcshare.downloadsite.support.ApiException;
 import cn.upcshare.downloadsite.support.Formatters;
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,7 +27,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -45,21 +43,17 @@ public class FileController {
             ".pdf", ".doc", ".docx", ".zip", ".rar", ".7z", ".tar", ".gz",
             ".ppt", ".pptx", ".xls", ".xlsx", ".txt", ".md", ".csv"
     );
-    private static final long DAILY_BYTES = 80L * 1024 * 1024;
-    private static final long DAILY_COUNT = 20;
 
     // 文件、分类、下载日志等数据都通过 JdbcTemplate 直接读写 MySQL。
     private final JdbcTemplate jdbc;
     private final AuthService auth;
-    private final UserLevelService levels;
     private final PointService points;
     private final Path resourcesDir;
     private final String nodeName;
 
-    public FileController(JdbcTemplate jdbc, AuthService auth, UserLevelService levels, PointService points, AppProperties props) {
+    public FileController(JdbcTemplate jdbc, AuthService auth, PointService points, AppProperties props) {
         this.jdbc = jdbc;
         this.auth = auth;
-        this.levels = levels;
         this.points = points;
         this.resourcesDir = Paths.get(props.getResourcesDir()).toAbsolutePath().normalize();
         this.nodeName = props.getNodeName();
@@ -252,7 +246,7 @@ public class FileController {
         );
     }
 
-    // 资料下载接口：校验登录和审核状态，检查每日限额，写入 download_log 并返回文件流。
+    // 资料下载接口：校验登录和审核状态，写入 download_log 并返回文件流。
     @GetMapping("/download/{id}")
     ResponseEntity<FileSystemResource> download(@PathVariable String id, HttpServletRequest request) throws IOException {
         var user = auth.requireLogin(request);
@@ -265,20 +259,6 @@ public class FileController {
         }
 
         long fileSize = ((Number) row.get("file_size")).longValue();
-        if (!hasUnlimitedCampusDownload(user)) {
-            // 根据 download_log 统计当天下载次数和流量，用于实现每日限额。
-            var daily = jdbc.queryForMap("""
-                    SELECT COALESCE(SUM(file_size),0) total_size, COUNT(*) total_count
-                    FROM download_log
-                    WHERE user_id=? AND downloaded_at >= ?
-                    """, user.uid(), LocalDate.now().toString());
-            if (((Number) daily.get("total_count")).longValue() >= DAILY_COUNT) {
-                throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Daily download count limit reached");
-            }
-            if (((Number) daily.get("total_size")).longValue() + fileSize > DAILY_BYTES) {
-                throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Daily download traffic limit reached");
-            }
-        }
 
         Path path = resourcesDir.resolve(String.valueOf(row.get("file_path"))).normalize();
         if (!path.startsWith(resourcesDir) || !Files.exists(path)) {
@@ -335,17 +315,5 @@ public class FileController {
         String relative = resourcesDir.relativize(path).toString().replace("\\", "/");
         Boolean exists = jdbc.query("SELECT id FROM files WHERE id=?", rs -> { return rs.next(); }, md5(relative));
         return Boolean.FALSE.equals(exists);
-    }
-
-    private boolean hasUnlimitedCampusDownload(cn.upcshare.downloadsite.support.CurrentUser user) {
-        if (!"campus".equalsIgnoreCase(nodeName)) return false;
-        String configuredLevel = jdbc.query("""
-                SELECT user_level
-                FROM users
-                WHERE uid=?
-                LIMIT 1
-                """, rs -> rs.next() ? rs.getString("user_level") : "auto", user.uid());
-        String level = levels.effectiveLevel(user.uid(), user.username(), user.admin(), configuredLevel);
-        return Set.of("green", "yellow", "orange", "admin").contains(level);
     }
 }
